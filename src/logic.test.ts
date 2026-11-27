@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { resolveFeedUrl } from '../shared/feed-allowlist.mjs'
+import { fetchAllowedFeed, isRedditShutdownRss, redditRssUrl } from '../shared/fetch-feed.mjs'
 import { parseFeed, parseRedditListing } from '../shared/parse-feed.mjs'
 import { gapsFromModules, gapsFromRumbo, parseModuleCatalog } from './gaps'
 import { statsBySource, votesToCsv } from './exportVotes'
@@ -20,8 +21,56 @@ describe('proxy allowlist', () => {
     expect(resolveFeedUrl('https://api.github.com/repos/LautaroVarona/Deprocast')).toBeNull()
     expect(resolveFeedUrl('https://evil.example/r/programming.json')).toBeNull()
     expect(resolveFeedUrl('http://www.reddit.com/r/programming.json')).toBeNull()
+    expect(redditRssUrl('https://www.reddit.com/r/LocalLLaMA/hot.json?limit=5&raw_json=1')).toBe(
+      'https://www.reddit.com/r/LocalLLaMA/hot.rss?limit=5',
+    )
+    expect(isRedditShutdownRss(404, '<feed><title>Not Found</title></feed>')).toBe(true)
+    expect(isRedditShutdownRss(200, '<feed><entry><title>Post</title></entry></feed>')).toBe(false)
+  })
+
+  it('si el JSON de Reddit falla, prueba el RSS público una sola vez', async () => {
+    const calls: string[] = []
+    const shutdown = '<feed><title>Not Found</title></feed>'
+    const rss = '<feed><entry><title>Un post</title><link href="https://www.reddit.com/r/programming/comments/abc/un/"/></entry></feed>'
+    const blocked = await fetchAllowedFeed('https://www.reddit.com/r/programming/hot.json?limit=8', async (url) => {
+      calls.push(String(url))
+      if (String(url).includes('.json')) return mockUpstream(403, '<body class="block">', 'text/html')
+      return mockUpstream(404, shutdown, 'application/atom+xml')
+    })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toContain('/hot.rss')
+    expect(blocked.status).toBe(502)
+    expect(JSON.parse(blocked.body).error).toMatch(/403/)
+    expect(JSON.parse(blocked.body).error).toMatch(/Not Found/)
+    expect(JSON.parse(blocked.body).error).toMatch(/Cola/)
+
+    calls.length = 0
+    const recovered = await fetchAllowedFeed('https://www.reddit.com/r/programming/hot.json', async (url) => {
+      calls.push(String(url))
+      if (String(url).includes('.json')) return mockUpstream(403, '<body>', 'text/html')
+      return mockUpstream(200, rss, 'application/atom+xml')
+    })
+    expect(recovered.status).toBe(200)
+    expect(recovered.body).toContain('Un post')
+
+    calls.length = 0
+    const limited = await fetchAllowedFeed('https://www.reddit.com/r/programming/hot.json', async (url) => {
+      calls.push(String(url))
+      return mockUpstream(429, 'slow down', 'text/plain')
+    })
+    expect(calls).toHaveLength(1)
+    expect(limited.status).toBe(429)
+    expect(JSON.parse(limited.body).error).toMatch(/429/)
   })
 })
+
+function mockUpstream(status: number, body: string, type: string) {
+  return {
+    status,
+    headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? type : null) },
+    text: async () => body,
+  }
+}
 
 describe('feeds', () => {
   it('lee un atom mínimo de YouTube y un listing de Reddit', () => {

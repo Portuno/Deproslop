@@ -165,9 +165,9 @@ export function SlopScreen({ settings, refreshKey }: { settings: Settings; refre
         <>
           {loading && !top ? <p className="note">Armando el mazo…</p> : null}
           {notices.length ? (
-            <div className="banner warn">
+            <div className="banner warn" role="status">
               {notices.map((error) => (
-                <p key={error}>{error}</p>
+                <Notice key={error} text={error} />
               ))}
             </div>
           ) : null}
@@ -285,10 +285,20 @@ function summarizeErrors(errors: string[]): string[] {
   const rest = errors.filter((error) => !error.startsWith('Reddit'))
   const out: string[] = []
   if (reddit.length) {
-    const detail = reddit[0].split(': ').slice(1).join(': ')
-    out.push(reddit.length > 1 ? `Reddit (${reddit.length} subs): ${detail}` : reddit[0])
+    const detail = reddit[0].replace(/^Reddit r\/[^:]+:\s*/, '')
+    out.push(detail)
   }
-  return [...out, ...rest].slice(0, 2)
+  return [...out, ...rest].slice(0, 3)
+}
+
+function Notice({ text }: { text: string }) {
+  const split = text.indexOf('. ')
+  if (split < 0) return <p>{text}</p>
+  return (
+    <p>
+      <strong>{text.slice(0, split + 1)}</strong> {text.slice(split + 2)}
+    </p>
+  )
 }
 
 function postFromVote(vote: Vote): Post {

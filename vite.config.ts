@@ -28,7 +28,7 @@ function feedProxy(): Plugin {
       void fetchAllowedFeed(target).then((result) => {
         res.statusCode = result.status
         res.setHeader('Content-Type', result.type)
-        res.setHeader('Cache-Control', 'public, max-age=120')
+        res.setHeader('Cache-Control', result.status >= 400 ? 'no-store' : 'public, max-age=120')
         res.end(result.body)
       })
     })

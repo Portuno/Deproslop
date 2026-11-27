@@ -11,6 +11,6 @@ export default async function handler(req, res) {
   const result = await fetchAllowedFeed(raw)
   res.statusCode = result.status
   res.setHeader('Content-Type', result.type)
-  res.setHeader('Cache-Control', 'public, max-age=300')
+  res.setHeader('Cache-Control', result.status >= 400 ? 'no-store' : 'public, max-age=300')
   res.end(result.body)
 }
